@@ -1,0 +1,127 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/runway-templates/schema/refs/heads/main/v1alpha1.json
+apiVersion: schema.runway.horse/templates/v1alpha1
+kind: Template
+
+metadata:
+  name: n8n
+  version: 0.1.0
+  displayName: n8n
+  description: |
+    Workflow automation with a visual editor and hundreds of integrations.
+    Single instance; workflows, credentials and executions live in your
+    own PostgreSQL database. Published on a public HTTPS route.
+  category: automation
+  tags: [n8n, workflow, automation, integration, webhook, low-code]
+  logo: ./logo.svg
+  documentation: https://docs.n8n.io
+  website: https://n8n.io
+  source: https://github.com/n8n-io/n8n
+  # Sustainable Use License, not OSI-approved.
+  license: LicenseRef-n8n-Sustainable-Use
+  maintainer: runway
+
+inputs:
+  postgres_host:
+    type: string
+    required: true
+    category: postgres-connection
+    field: host
+    description: Hostname of the PostgreSQL server.
+
+  postgres_port:
+    type: integer
+    default: 5432
+    min: 1
+    max: 65535
+    category: postgres-connection
+    field: port
+    description: Port of the PostgreSQL server.
+
+  postgres_database:
+    type: string
+    required: true
+    category: postgres-connection
+    field: path
+    description: |
+      Database for workflows, credentials and executions. n8n creates its
+      tables on the first start.
+
+  postgres_user:
+    type: string
+    required: true
+    category: postgres-connection
+    field: user
+    description: Database user. Must be allowed to create tables.
+
+  postgres_password:
+    type: string
+    required: true
+    secret: true
+    category: postgres-connection
+    field: password
+    description: Password of the database user.
+
+  # Optional. The default is an empty string, since an input without a
+  # value cannot be rendered.
+  license_key:
+    type: string
+    default: ""
+    secret: true
+    description: |
+      n8n license key, if you have one. Leave empty for the community
+      edition. It can also be entered later in n8n's settings.
+
+services:
+  - name: n8n
+    image: "r.planetary-quantum.com/docker-hub-proxy/n8nio/n8n:3.6.8"
+
+    # No command override: the image entrypoint runs n8n.
+
+    env:
+      PORT: "5678"
+      N8N_PORT: "5678"
+      DB_TYPE: "postgresdb"
+      DB_POSTGRESDB_HOST: "${{ inputs.postgres_host }}"
+      DB_POSTGRESDB_PORT: "${{ inputs.postgres_port }}"
+      DB_POSTGRESDB_DATABASE: "${{ inputs.postgres_database }}"
+      DB_POSTGRESDB_USER: "${{ inputs.postgres_user }}"
+      DB_POSTGRESDB_PASSWORD: "${{ inputs.postgres_password }}"
+      N8N_ENCRYPTION_KEY:
+        value: "${{ runway.secret(32) }}"
+        description: Encrypts the credentials stored in n8n.
+        warning: |
+          Changing it makes every saved credential unreadable. Keep it
+          unchanged for the life of the app.
+      N8N_EDITOR_BASE_URL: "${{ runway.url }}"
+      WEBHOOK_URL: "${{ runway.url }}"
+      # Runway's router sits in front.
+      N8N_PROXY_HOPS: "1"
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "true"
+      N8N_LICENSE_ACTIVATION_KEY: "${{ inputs.license_key }}"
+
+    # n8n config, community nodes and stored files; the rest is in Postgres.
+    volume:
+      mountPath: /home/node/.n8n
+
+    # matches the node user in the image
+    runAs:
+      user: 1000
+      group: 1000
+
+    healthcheck:
+      type: http
+      path: /healthz
+      # First start runs the database migrations.
+      initialDelaySeconds: 30
+      periodSeconds: 10
+      timeoutSeconds: 5
+
+    settings:
+      # The editor and webhooks need a public URL. The editor asks for an
+      # owner account on first visit.
+      route: true
+
+    # Node.js plus the task runner.
+    minPlan: start-m-launch
